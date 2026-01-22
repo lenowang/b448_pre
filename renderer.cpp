@@ -199,6 +199,7 @@ void Renderer::printResources(const UpgradeShip& ship) {
     std::cout << "Resources: Ore = " << resources["ore"]
         << " Metal = " << resources["metal"]
         << " Cash = " << resources["cash"] << std::endl;
+    std::cout << "Skill path: " << ship.getSkillPathName() << " (" << ship.getUnlockedSkillCount() << " unlocked)" << std::endl;
     std::cout << "Location ore unmined: " << ship.getLocationResourceCount() << std::endl;
 }
 

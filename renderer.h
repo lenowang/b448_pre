@@ -40,7 +40,7 @@ private:
 	const int CURSOR_OUTPUT_COLS = 120; // Number of columns for the output area
 
 	// Character to display for action progress
-	char* actionProgressChar = "#";
+	const char* actionProgressChar = "#";
 
 	// Cursor position and color management
 	void moveCursor(int row, int col);
