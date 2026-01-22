@@ -1,6 +1,206 @@
 #include <iostream>
+#include <algorithm>
+#include <cctype>
 #include <sstream>
 #include "upgradeship.h"
+
+void UpgradeShip::initSkills() {
+    skillDefs.clear();
+    industrySkillOrder.clear();
+    militarySkillOrder.clear();
+    unlockedSkills.clear();
+    selectedSkillBranch = 0;
+    miningYieldMultiplier = 1.0f;
+    processingEfficiencyMultiplier = 1.0f;
+    sellPriceMultiplier = 1.0f;
+    defenseBonus = 0;
+    pirateAttackChancePct = 10;
+
+    {
+        SkillDef def;
+        def.id = "efficient_mining";
+        def.name = "Efficient Mining";
+        def.branch = 1;
+        def.costCash = 300.0f;
+        skillDefs[def.id] = def;
+        industrySkillOrder.push_back(def.id);
+    }
+    {
+        SkillDef def;
+        def.id = "refining";
+        def.name = "Refining";
+        def.branch = 1;
+        def.costCash = 500.0f;
+        def.prerequisites = { "efficient_mining" };
+        skillDefs[def.id] = def;
+        industrySkillOrder.push_back(def.id);
+    }
+    {
+        SkillDef def;
+        def.id = "market";
+        def.name = "Market";
+        def.branch = 1;
+        def.costCash = 800.0f;
+        def.prerequisites = { "refining" };
+        skillDefs[def.id] = def;
+        industrySkillOrder.push_back(def.id);
+    }
+
+    {
+        SkillDef def;
+        def.id = "reinforced_hull";
+        def.name = "Reinforced Hull";
+        def.branch = 2;
+        def.costCash = 300.0f;
+        skillDefs[def.id] = def;
+        militarySkillOrder.push_back(def.id);
+    }
+    {
+        SkillDef def;
+        def.id = "tactical_systems";
+        def.name = "Tactical Systems";
+        def.branch = 2;
+        def.costCash = 500.0f;
+        def.prerequisites = { "reinforced_hull" };
+        skillDefs[def.id] = def;
+        militarySkillOrder.push_back(def.id);
+    }
+    {
+        SkillDef def;
+        def.id = "warp_navigation";
+        def.name = "Warp Navigation";
+        def.branch = 2;
+        def.costCash = 800.0f;
+        def.prerequisites = { "tactical_systems" };
+        skillDefs[def.id] = def;
+        militarySkillOrder.push_back(def.id);
+    }
+}
+
+std::string UpgradeShip::getSkillPathName() const {
+    if (selectedSkillBranch == 1) return "industry";
+    if (selectedSkillBranch == 2) return "military";
+    return "none";
+}
+
+std::string UpgradeShip::normalizeSkillId(const std::string& skillIdRaw) const {
+    std::string s = skillIdRaw;
+    auto notSpace = [](int ch) { return !std::isspace(ch); };
+    s.erase(s.begin(), std::find_if(s.begin(), s.end(), notSpace));
+    s.erase(std::find_if(s.rbegin(), s.rend(), notSpace).base(), s.end());
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+    return s;
+}
+
+void UpgradeShip::applySkillEffects(const std::string& skillId) {
+    if (skillId == "efficient_mining") {
+        miningYieldMultiplier = 1.25f;
+    }
+    else if (skillId == "refining") {
+        processingEfficiencyMultiplier = 1.25f;
+    }
+    else if (skillId == "market") {
+        sellPriceMultiplier = 1.25f;
+    }
+    else if (skillId == "reinforced_hull") {
+        defenseBonus += 2;
+    }
+    else if (skillId == "tactical_systems") {
+        defenseBonus += 2;
+    }
+    else if (skillId == "warp_navigation") {
+        pirateAttackChancePct = 3;
+    }
+}
+
+UpgradeShip::ActionResult UpgradeShip::handleSkillsCommand() {
+    ActionResult r;
+    r.success = true;
+
+    auto statusFor = [&](const SkillDef& def) -> std::string {
+        if (unlockedSkills.count(def.id) > 0) return "UNLOCKED";
+        if (selectedSkillBranch != 0 && selectedSkillBranch != def.branch) return "BLOCKED";
+        for (const auto& pre : def.prerequisites) {
+            if (unlockedSkills.count(pre) == 0) return "LOCKED";
+        }
+        return "AVAILABLE";
+    };
+
+    std::ostringstream ss;
+    ss << "Skill Trees\n";
+    ss << "Chosen path: " << getSkillPathName() << "\n";
+    ss << "Use: unlock <skill_id>\n\n";
+
+    ss << "Industry:\n";
+    for (const auto& id : industrySkillOrder) {
+        const auto& def = skillDefs.at(id);
+        ss << " [" << statusFor(def) << "] " << def.id << " - " << def.name << " (cost: " << (int)def.costCash << " cash)\n";
+    }
+    ss << "\nMilitary:\n";
+    for (const auto& id : militarySkillOrder) {
+        const auto& def = skillDefs.at(id);
+        ss << " [" << statusFor(def) << "] " << def.id << " - " << def.name << " (cost: " << (int)def.costCash << " cash)\n";
+    }
+
+    r.message = ss.str();
+    return r;
+}
+
+UpgradeShip::ActionResult UpgradeShip::handleUnlockSkillCommand(const std::string& skillIdRaw) {
+    ActionResult r;
+    const std::string skillId = normalizeSkillId(skillIdRaw);
+    if (skillId.empty()) {
+        r.message = "FAULT: Missing skill id. Use: unlock <skill_id>";
+        return r;
+    }
+
+    auto it = skillDefs.find(skillId);
+    if (it == skillDefs.end()) {
+        r.message = "FAULT: Unknown skill: " + skillId;
+        return r;
+    }
+    const SkillDef& def = it->second;
+
+    if (unlockedSkills.count(def.id) > 0) {
+        r.message = "Unlocked already: " + def.id;
+        r.success = true;
+        return r;
+    }
+
+    if (selectedSkillBranch != 0 && selectedSkillBranch != def.branch) {
+        r.message = "FAULT: Skill path already chosen: " + getSkillPathName() + ". This skill is blocked.";
+        return r;
+    }
+
+    std::vector<std::string> missing;
+    for (const auto& pre : def.prerequisites) {
+        if (unlockedSkills.count(pre) == 0) missing.push_back(pre);
+    }
+    if (!missing.empty()) {
+        std::ostringstream ss;
+        ss << "FAULT: Missing prerequisites: ";
+        for (size_t i = 0; i < missing.size(); ++i) {
+            ss << missing[i];
+            if (i + 1 < missing.size()) ss << ", ";
+        }
+        r.message = ss.str();
+        return r;
+    }
+
+    if (resources["cash"] < def.costCash) {
+        r.message = "FAULT: Not enough cash to unlock " + def.id + ".";
+        return r;
+    }
+
+    resources["cash"] -= def.costCash;
+    unlockedSkills.insert(def.id);
+    if (selectedSkillBranch == 0) selectedSkillBranch = def.branch;
+    applySkillEffects(def.id);
+
+    r.success = true;
+    r.message = "Unlocked " + def.id + " - " + def.name + " for " + std::to_string((int)def.costCash) + " cash.";
+    return r;
+}
 
 // Player API
 UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const std::string& param) {
@@ -13,6 +213,15 @@ UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const s
         result.message = "";
     }
 
+    if (action == "skills") {
+        result = handleSkillsCommand();
+        return result;
+    }
+    else if (action == "unlock") {
+        result = handleUnlockSkillCommand(param);
+        return result;
+    }
+
     // Mine
     if (action == "mine") {
         if (locationResourceCount <= 0) {
@@ -22,7 +231,7 @@ UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const s
 
         int level = getLevel(EXTRACTOR);
         if (level > 0) {
-            float yield = level * config["mining_yield"];
+            float yield = level * config["mining_yield"] * miningYieldMultiplier;
             resources["ore"] += yield;
             locationResourceCount -= yield;
             
@@ -46,7 +255,7 @@ UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const s
     else if (action == "process") {
         int processingLevel = getLevel(PROCESSOR);
         if (processingLevel > 0 && resources["ore"] > 0) {
-            float metal = resources["ore"] * processingLevel * config["processing_efficiency"];
+            float metal = resources["ore"] * processingLevel * config["processing_efficiency"] * processingEfficiencyMultiplier;
             resources["metal"] += metal;
             resources["ore"] = 0;
             result.message += "Processing " + std::to_string(metal) + " metal.";
@@ -65,7 +274,7 @@ UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const s
         // Check if there is a distributor and enough metal
         int level = getLevel(UpgradeShip::DISTRIBUTOR);
         if (level > 0 && resources["metal"] > 0) {
-            float cash_gained = resources["metal"] * config["sell_price"];
+            float cash_gained = resources["metal"] * config["sell_price"] * sellPriceMultiplier;
             resources["cash"] += cash_gained;
             resources["metal"] = 0;
             result.message += "Selling metal for " + std::to_string(cash_gained) + " cash.";
@@ -164,7 +373,7 @@ UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const s
         }
 
         // Random priate attack chance
-        if (rand() % 100 < 10) {
+        if (rand() % 100 < pirateAttackChancePct) {
 
             result.message += "Pirate attack! Defend your ship!";
 
@@ -178,6 +387,7 @@ UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const s
                     }
                 }
             }
+            totalDefence += defenseBonus;
 
             int attack = rand() % 4;
             if (totalDefence > attack) {
@@ -255,6 +465,7 @@ UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const s
             result.message += "Removed module with ID: " + getIDString(gridLocation);
             result.success = true;
         }
+        return result;
     }
 
     // Help command
@@ -266,7 +477,7 @@ UpgradeShip::ActionResult UpgradeShip::action(const std::string& action, const s
         if (getLevel(ASSEMBLER) > 0) result.message += "assemble <mod_type> <optional_mod_id>, ";
         if (getLevel(FURNACE) > 0) result.message += "upgrade <mod_id>, ";
         if (getLevel(ENGINE) > 0) result.message += "relocate, ";
-        result.message += "add <mod_type> <optional_mod_id>, remove <mod id>, quit\n";
+        result.message += "skills, unlock <skill_id>, add <mod_type> <optional_mod_id>, remove <mod id>, quit\n";
 
         result.message += "Module types: furnace, processor, extractor, distributor, assembler, engine, machine_gun, cannon, shield, armor";
         result.success = true;

@@ -3,6 +3,7 @@
 #include <vector>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include "utils/configloader.h"
 #include <thread>
 #include <chrono>
@@ -54,6 +55,7 @@ public:
 		modules.assign(MODULE_GRID_SIZE, std::vector<Module>(MODULE_GRID_SIZE)); // Initialize the 2D grid with empty modules
 		modules[MODULE_GRID_SIZE / 2][MODULE_GRID_SIZE / 2] = { FURNACE, 1 }; // Furnace in the center
 		modules[MODULE_GRID_SIZE / 2 + 1][MODULE_GRID_SIZE / 2] = { PROCESSOR, 1 }; // Processor above to the furnace
+		initSkills();
 	}
 
 
@@ -163,15 +165,35 @@ public:
 	const std::unordered_map<std::string, float>& getResources() const { return resources; }
 	int getLocationResourceCount() const { return locationResourceCount; }
 	ActionResult getActionResult() const { return result; }
+	std::string getSkillPathName() const;
+	int getUnlockedSkillCount() const { return (int)unlockedSkills.size(); }
 
 	
 
 private:
+	struct SkillDef {
+		std::string id;
+		std::string name;
+		int branch = 0;
+		float costCash = 0.0f;
+		std::vector<std::string> prerequisites;
+	};
+
 	bool firstMine = true;
 	bool isDestoryed = false; // Flag to indicate if the ship is destroyed
 	ConfigLoader config;
 	std::vector<std::vector<Module>> modules; // position in grid represents the module slot for player access
 	std::unordered_map<std::string, float> resources; // Resources available on the ship, e.g. ores, minerals, etc.
+	std::unordered_map<std::string, SkillDef> skillDefs;
+	std::vector<std::string> industrySkillOrder;
+	std::vector<std::string> militarySkillOrder;
+	std::unordered_set<std::string> unlockedSkills;
+	int selectedSkillBranch = 0;
+	float miningYieldMultiplier = 1.0f;
+	float processingEfficiencyMultiplier = 1.0f;
+	float sellPriceMultiplier = 1.0f;
+	int defenseBonus = 0;
+	int pirateAttackChancePct = 10;
 
 	// String conversion helper
 	int strToInt(const std::string& str) const {
@@ -181,6 +203,12 @@ private:
 			return -1; // Default value if conversion fails
 		}
 	}
+
+	void initSkills();
+	ActionResult handleSkillsCommand();
+	ActionResult handleUnlockSkillCommand(const std::string& skillIdRaw);
+	void applySkillEffects(const std::string& skillId);
+	std::string normalizeSkillId(const std::string& skillIdRaw) const;
 	
 
 	// For testing different locations and depleting resources
